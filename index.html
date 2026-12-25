@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Math Balloons</title>
+<style>
+:root{color-scheme:light;--sky:#bfe9ff;--card:#fff;--ink:#23255c;--pink:#ff5d8f;--sun:#ffc933;--leaf:#2fbf71;--blue:#3f7cff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--sky:#1b1d4a;--card:#2b2e6b;--ink:#fff}}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:"Chalkboard SE","Comic Sans MS",ui-rounded,sans-serif;background:var(--sky);color:var(--ink);text-align:center;min-height:100vh;padding:calc(10px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom))}
+main{max-width:420px;margin:auto;display:flex;flex-direction:column;gap:10px}
+button{font:inherit;font-weight:bold;border:0;border-radius:18px;padding:12px;color:#fff;background:var(--blue);box-shadow:0 5px 0 #0003;font-size:1.3rem;touch-action:manipulation}
+button:active{transform:translateY(4px);box-shadow:0 1px 0 #0003}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.card{background:var(--card);border-radius:28px;padding:14px;border:5px solid var(--sun)}
+#q{font-size:3.4rem;font-weight:bold;white-space:nowrap}
+#dots{font-size:1.5rem;line-height:1.3;word-break:break-all}
+#ans{font-size:2.4rem;min-height:3rem;color:var(--pink);font-weight:bold}
+#msg{font-size:1.3rem;min-height:1.7rem}
+#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#pad button:nth-child(3n+1){background:var(--pink)}
+#pad button:nth-child(3n){background:#8b5cf6}
+#pad .ok{background:var(--leaf)}
+#pad .del{background:#e8710a}
+#mic{background:var(--leaf)}
+#start{position:fixed;inset:0;background:var(--sky);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;font-size:2rem;z-index:2}
+#start[hidden]{display:none}
+.fly{position:fixed;bottom:-60px;font-size:2.6rem;animation:up 2s linear forwards;pointer-events:none}
+@keyframes up{to{transform:translateY(-115vh)}}
+@media (prefers-reduced-motion:reduce){.fly{display:none}}
+</style>
+</head>
+<body>
+<div id="start"><div style="font-size:5rem">🎈🦁🎈</div><h1>Math Balloons</h1><button id="go" style="font-size:2rem;background:var(--pink);padding:18px 46px">▶ Play</button></div>
+<main>
+<div class="row"><b id="level"></b><b id="stars"></b></div>
+<div class="row">
+<button data-l="1">1️⃣</button><button data-l="2">2️⃣</button><button data-l="3">3️⃣</button>
+</div>
+<div class="card"><div id="q"></div><div id="dots"></div><div id="ans"></div></div>
+<div id="msg" aria-live="polite"></div>
+<div class="row"><button id="say" style="flex:1">🔊 Hear again</button><button id="mic" style="flex:1">🎤 Speak</button></div>
+<div id="pad"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let save={level:1,open:1,stars:0,n:0};
+try{Object.assign(save,JSON.parse(localStorage.mathKid||'{}'))}catch(e){}
+let a,b,op,answer,typed='',busy=false,tries=0,rec=null,last='';
+const rnd=(x,y)=>x+Math.floor(Math.random()*(y-x+1));
+const store=()=>{try{localStorage.mathKid=JSON.stringify(save)}catch(e){}};
+
+function speak(t){
+  if(!window.speechSynthesis)return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);
+  u.lang='en-US';u.rate=.8;u.pitch=1.15;
+  speechSynthesis.speak(u);
+}
+const question=()=>`What is ${a} ${op==='+'?'plus':'minus'} ${b}?`;
+function message(t,voice){$('msg').textContent=t;if(voice)speak(voice)}
+
+/* Level 1: results up to 5, then up to 10. Levels 2 and 3: no carrying or borrowing. */
+function make(){
+  op=Math.random()<.5?'+':'-';
+  if(save.level===1){
+    const max=save.n<5?5:10;
+    if(op==='+'){a=rnd(1,max-1);b=rnd(1,Math.min(9,max-a))}
+    else{a=rnd(2,Math.min(9,max));b=rnd(1,a-1)}
+  }else{
+    let x='',y='';
+    for(let i=0;i<save.level;i++){
+      const first=i===0?1:0;
+      let p=rnd(first,op==='+'?9-first:9);
+      let s=rnd(first,op==='+'?9-p:p);
+      x+=p;y+=s;
+    }
+    a=+x;b=+y;
+  }
+  answer=op==='+'?a+b:a-b;
+}
+function next(){
+  const old=last;
+  do{make();last=a+op+b}while(last===old);
+  typed='';tries=0;busy=false;
+  $('q').textContent=`${a} ${op==='+'?'+':'−'} ${b} = ?`;
+  $('dots').textContent=save.level>1?'':op==='+'?'🍎'.repeat(a)+' ➕ '+'🍏'.repeat(b):'🍎'.repeat(a-b)+'❌'.repeat(b);
+  $('ans').textContent='';
+  $('level').textContent='Level '+save.level;
+  $('stars').textContent='⭐ '+save.stars;
+  document.querySelectorAll('[data-l]').forEach(e=>{
+    const l=+e.dataset.l;
+    e.textContent=l>save.open?'🔒':['1️⃣','2️⃣','3️⃣'][l-1];
+    e.style.background=l===save.level?'var(--pink)':'var(--blue)';
+  });
+  message('',question());
+}
+function check(value){
+  if(busy)return;
+  $('ans').textContent=value;
+  if(value===answer){
+    busy=true;save.stars++;save.n++;
+    let text=['Great job!','Super!','You did it!','Awesome!'][rnd(0,3)];
+    if(save.n>=10&&save.level<3&&save.open===save.level){
+      save.level++;save.open=save.level;save.n=0;text='Wow! New level!';
+    }
+    store();
+    $('stars').textContent='⭐ '+save.stars;
+    message('🎉 '+text,text);
+    for(let i=0;i<8;i++){
+      const s=document.createElement('span');
+      s.className='fly';s.textContent=['🎈','⭐','🦋','🌈'][i%4];
+      s.style.left=rnd(0,85)+'vw';s.style.animationDelay=i*.1+'s';
+      document.body.append(s);setTimeout(()=>s.remove(),3200);
+    }
+    setTimeout(next,2400);
+  }else{
+    tries++;typed='';
+    if(tries<3)message('💛 Try again!',`${value}? Good try. Try again. ${question()}`);
+    else{
+      busy=true;$('ans').textContent=answer;
+      message('The answer is '+answer,`The answer is ${answer}.`);
+      setTimeout(next,3500);
+    }
+  }
+}
+
+/* keypad */
+['1','2','3','4','5','6','7','8','9','⌫','0','✔'].forEach(k=>{
+  const e=document.createElement('button');
+  e.textContent=k;
+  if(k==='✔')e.className='ok';
+  if(k==='⌫')e.className='del';
+  e.onclick=()=>{
+    if(busy)return;
+    if(k==='✔'){if(typed)check(+typed);return}
+    typed=k==='⌫'?typed.slice(0,-1):(typed+k).slice(0,4);
+    $('ans').textContent=typed;
+  };
+  $('pad').append(e);
+});
+
+/* spoken answer: "7", "seven", "one hundred and five" */
+const W={zero:0,oh:0,one:1,won:1,two:2,to:2,too:2,three:3,tree:3,free:3,four:4,for:4,five:5,six:6,sex:6,seven:7,eight:8,ate:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
+function toNumber(text){
+  const t=text.toLowerCase().replace(/,/g,'');
+  const digits=t.match(/\d+/g);
+  if(digits)return +digits[digits.length-1];
+  let n=0,found=false;
+  for(const w of t.split(/[\s-]+/)){
+    if(w==='hundred'){n=(n||1)*100;found=true}
+    else if(w in W){n+=W[w];found=true}
+  }
+  return found?n:null;
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{
+  if(busy)return;
+  if(!SR){message('Please tap the numbers 👇','Please tap the numbers.');return}
+  if(rec){rec.abort();rec=null}
+  speechSynthesis&&speechSynthesis.cancel();
+  const r=rec=new SR(),asked=last;
+  r.lang='en-US';r.maxAlternatives=5;r.interimResults=false;
+  let got=false;
+  r.onresult=e=>{
+    got=true;
+    if(asked!==last)return;
+    const nums=[...e.results[0]].map(x=>toNumber(x.transcript)).filter(x=>x!==null);
+    if(!nums.length)message('🤔 Say it again','Say it again, please.');
+    else check(nums.includes(answer)?answer:nums[0]);
+  };
+  r.onerror=e=>{
+    got=true;
+    if(e.error==='aborted')return;
+    message(e.error==='no-speech'?'🤔 Press 🎤 and say it again':'Mic is off. Tap the numbers 👇');
+  };
+  r.onend=()=>{$('mic').textContent='🎤 Speak';if(!got)message('🤔 Press 🎤 and say it again')};
+  try{r.start();$('mic').textContent='👂 Listening…';message('Say your answer!')}
+  catch(e){message('Tap the numbers 👇')}
+};
+
+$('say').onclick=()=>speak(question());
+$('go').onclick=()=>{$('start').hidden=true;next()};
+document.querySelectorAll('[data-l]').forEach(e=>e.onclick=()=>{
+  const l=+e.dataset.l;
+  if(busy||l>save.open)return;
+  save.level=l;save.n=0;store();next();
+});
+</script>
+</body>
+</html>
